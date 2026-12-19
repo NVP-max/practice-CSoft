@@ -1,176 +1,55 @@
-# Восстановление геометрии помещений по растровому плану этажа
+# CubiCasa5K: A Dataset and an Improved Multi-Task Model for Floorplan Image Analysis
 
-Проект по кейсу СиСофт. Цель — по изображению поэтажного плана распознать помещения, стены, двери и окна, восстановить замкнутые контуры помещений и привязать проемы к стенам.
+Paper: [CubiCasa5K: A Dataset and an Improved Multi-Task Model for Floorplan Image Analysis](https://arxiv.org/abs/1904.01920v1)
 
-На текущем этапе выполнен анализ данных и оценена предобученная модель CubiCasa5K. **Результат бейзлайна — 75,78 из 100** по метрике заказчика на 400 валидационных планах. Подготовлен эксперимент для сравнения двух режимов дообучения.
+## Multi-Task Model
+The model uses the neural network architecture presented in [Raster-to-Vector: Revisiting Floorplan Transformation](https://github.com/art-programmer/FloorplanTransformation) [1]. The pre- and post-processing parts are modified to suit our dataset, but otherwise the pipeline follows the torch implementation of [1] as much as possible. Our model utilizes the multi-task uncertainty loss function presented in [Multi-Task Learning Using Uncertainty to Weigh Losses for Scene Geometry and Semantics](https://arxiv.org/abs/1705.07115). An example of our trained model's prediction can be found in the samples.ipynb file.
 
-[Материалы проекта на Google Диске](https://drive.google.com/drive/folders/1neZ1CUJIOHBU9IASRocR6-UkeNzzXc48?usp=drive_link)
+## Dataset
+CubiCasa5K is a large-scale floorplan image dataset containing 5000 samples annotated into over 80 floorplan object categories. The dataset annotations are performed in a dense and versatile manner by using polygons for separating the different objects. You can download the CubiCasa5K dataset from [here](https://zenodo.org/record/2613548) and extract the zip file to data/ folder.
 
-## Данные
+## Requirements
+The model is written for Python 3.6.5 and Pytorch 1.0.0 with CUDA enabled GPU. Other dependencies Python can be found in requirements.txt file with the exception of cv2 3.1.0 ([OpenCV](https://opencv.org/)). If you want to use the Dockerfile you need to have docker and [nvidia-docker2](https://github.com/NVIDIA/nvidia-docker) installed. We use pre-built image [anibali/pytorch:cuda-9.0](https://github.com/anibali/docker-pytorch) as a starting point and install other required libraries using pip. To create the container run in the:
+```bash
+docker build -t cubi -f Dockerfile .
+```
+To start JupyterLab in the container:
+```bash
+docker run --rm -it --init \
+  --runtime=nvidia \
+  --ipc=host \
+  --publish 1111:1111 \
+  --user="$(id -u):$(id -g)" \
+  --volume=$PWD:/app \
+  -e NVIDIA_VISIBLE_DEVICES=0 \
+  cubi jupyter-lab --port 1111 --ip 0.0.0.0 --no-browser
+```
+You can now open a terminal in [JupyterLab web interface](http://localhost:1111) to execute more commands in the container.
 
-Используется CubiCasa5K с разметкой, приведенной СиСофт к пяти классам. Каждому изображению соответствует PNG-маска того же размера. Значение пикселя задает класс:
-
-| Значение | Класс | Особенность разметки |
-|---:|---|---|
-| 0 | Фон | Область вне размеченных элементов |
-| 1 | Помещение | Разные типы помещений объединены в один класс |
-| 2 | Стена | Включает стены и колонны |
-| 3 | Дверь | Размечен проем без створки и дуги открывания |
-| 4 | Окно | Размечен оконный проем |
-| 255 | Игнорируемая область | Исключается из расчета метрик |
-
-В обучающей выборке **4 199 планов**, в валидационной — **400**. Двери и окна встречаются почти на каждом плане, но занимают всего **0,61 %** и **1,30 %** размеченных пикселей `train` соответственно. Поэтому для проемов оценивается и совпадение масок, и качество обнаружения отдельных объектов.
-
-## Бейзлайн
-
-В качестве бейзлайна взята модель авторов CubiCasa5K с опубликованными весами. Модель получает изображение плана и за один проход предсказывает тип области и расположенные на плане объекты. Ноутбук объединяет типы помещений, наносит дверные и оконные проемы поверх стен и сохраняет итоговую маску в исходном разрешении. Эталонная маска используется только для оценки.
-
-### Результаты на валидационной выборке
-
-| Показатель | Значение |
-|---|---:|
-| Итоговый балл СиСофт, `S` | **75,78 / 100** |
-| Средний IoU четырех целевых классов | 0,7293 |
-| IoU помещений | 0,9227 |
-| IoU стен | 0,7058 |
-| IoU дверей | 0,5943 |
-| IoU окон | 0,6944 |
-| Доля восстановленных помещений по метрике СиСофт | 72,83 % |
-
-| Объект | Найдено верно | Лишние предсказания | Пропущено | Precision | Recall | Объектный F1 |
-|---|---:|---:|---:|---:|---:|---:|
-| Двери | 3 202 | 757 | 607 | 0,8088 | 0,8406 | 0,8244 |
-| Окна | 2 513 | 896 | 577 | 0,7372 | 0,8133 | 0,7733 |
-
-Лучше всего модель выделяет площадь помещений. При IoU **0,9227** с эталоном удалось сопоставить **72,83 %** отдельных помещений. Для дальнейшей работы важно проверить планы, на которых соседние комнаты сливаются в одну область или одна комната распадается на несколько частей.
-
-Среди проемов ниже всего Precision у окон: **896 из 3 409** предсказанных окон остались без совпадения с эталоном. При разборе таких случаев стоит проверить как ложные срабатывания, так и смещение границ оконного проема.
-
-## Структура папки на Google Диске
-
-Данные и результаты анализа хранятся в `Мой диск/Практика зима 2026/`. Для первого запуска достаточно поместить туда `plans_dataset.zip`. Остальные файлы создаются при выполнении соответствующих ноутбуков.
-
-```text
-Практика зима 2026/
-├── plans_dataset.zip               # Изображения планов и эталонные маски
-├── eda/
-│   ├── split_stats.csv             # Число планов и размеры изображений по выборкам
-│   ├── class_stats.csv             # Доли пикселей и встречаемость классов
-│   ├── per_plan.csv                # Статистика разметки каждого плана
-│   ├── class_balance.png           # График распределения классов
-│   ├── examples_train.png          # Примеры планов и масок из train
-│   └── examples_val.png            # Примеры планов и масок из val
-└── cubicasa_baseline/
-    ├── model_best_val_loss_var.pkl  # Предобученные веса авторов CubiCasa5K
-    ├── example.png                 # Исходный план, эталон и предсказание
-    └── val_<дата>_<время>/         # Отдельная папка для каждого запуска
-        ├── report.json             # Балл S и метрики по всей выборке
-        ├── per_plan.csv            # Метрики и время предсказания для каждого плана
-        └── predictions.zip         Индексные PNG-маски (0–4) в исходном разрешении. Для цветного просмотра применяется палитра из ноутбука.
+## Database creation
+We create a LMDB database of the dataset, where we store the floorplan image, segmentation tensors and heatmap coordinates. This way we can access the data faster during training and evaluation. The downside however is that the database takes about 105G of hard drive space. There is an option to parse the SVG file on the go but it is slow for training.
+Commands to create the database:
+```bash
+python create_lmdb.py --txt val.txt
+python create_lmdb.py --txt test.txt
+python create_lmdb.py --txt train.txt
 ```
 
-## Как воспроизвести результат в Google Colab
+## Train
+```bash
+python train.py
+```
+Different training options can be found in the script file. Tensorboard is not included in the docker container. You need to run it outside and point it to cubi_runs/ folder. For each run a new folder is created with a timestamp as the folder name.
+```bash
+tensorboard --logdir runs_cubi/
+```
+## Evaluation
+Our model weights file can be downloaded [here](https://drive.google.com/file/d/1gRB7ez1e4H7a9Y09lLqRuna0luZO5VRK/view?usp=sharing). Once the weights file is in the project folder evaluation can be done. Also you can run the jupyter notebook file to see how the model is performing for different floorplans.
+```bash
+python eval.py --weights model_best_val_loss_var.pkl
+```
+Additional option for evaluation can be found in the script file. The results can be found in runs_cubi/ folder. 
 
-1. Откройте `cubicasa_baseline_final.ipynb` в Google Colab и выберите среду выполнения с GPU.
-2. Запустите все ячейки и подтвердите подключение Google Диска. Ноутбук прочитает `plans_dataset.zip` и распакует валидационную выборку в локальную среду Colab.
-3. При первом запуске ноутбук скачает `model_best_val_loss_var.pkl` в папку `cubicasa_baseline/`. В следующих запусках будут использованы сохраненные веса.
-4. После обработки 400 планов откройте `report.json` в папке текущего запуска. Для разбора ошибок используйте `per_plan.csv`: планы в нем отсортированы от наименьшего балла `S` к наибольшему. Соответствующие маски находятся в `predictions.zip`.
-
-## Дообучение CubiCasa5K
-
-Эксперимент реализован в ноутбуке `cubicasa_full_vs_extraction.ipynb`.
-
-Для адаптации предобученной модели к разметке СиСофт выходная часть сети заменена на новую, предсказывающую пять классов. В качестве функции потерь используется сумма Cross Entropy Loss и Dice Loss.
-
-Цель эксперимента — определить, насколько целесообразно дообучать всю сеть с учетом прироста качества и вычислительных затрат.
-
-### Режимы обучения
-
-| Режим | Описание |
-|---|---|
-| Feature Extraction (`A_frozen`) | Основная часть сети заморожена. Обучается только новая выходная часть |
-| Fine-tuning (`A_unfreeze`) | На первой эпохе обучается выходная часть, со второй эпохи размораживается основная сеть |
-
-Первая эпоха является общей для обоих экспериментов, что обеспечивает одинаковые начальные условия для сравнения.
-
-### Параметры обучения
-
-| Параметр | Значение |
-|---|---|
-| Оптимизатор | AdamW |
-| Функция потерь | Cross Entropy Loss + Dice Loss |
-| Learning rate выходной части | 0,001 |
-| Learning rate основной сети | 0,00005 |
-| Batch size | 2 |
-| Максимальный размер изображения при обучении | 768 px по длинной стороне |
-| Максимальный размер изображения при валидации | 1024 px по длинной стороне |
-| Точность вычислений | FP32 |
-| Критерий ранней остановки | Отсутствие значимого прироста S в течение 4 эпох |
-| Аугментации | Не применялись |
-| GPU | NVIDIA Tesla T4 |
-
-### Результаты эксперимента
-
-| Показатель | Бейзлайн | Feature Extraction | Fine-tuning |
-|---|---:|---:|---:|
-| Лучший балл S | 75,78 | 77,00 | **81,72** |
-| Прирост относительно бейзлайна | — | +1,22 | **+5,94** |
-| Лучшая эпоха | — | 2 | 8 |
-| Всего эпох | — | 6 | 12 |
-| Среднее время обучения одной эпохи, мин | — | 8,59 | 19,53 |
-
-Время обучения указано без учета валидации.
-
-### Сравнение бейзлайна и лучшей модели
-
-| Метрика | Бейзлайн | Fine-tuning | Прирост |
-|---|---:|---:|---:|
-| Итоговый балл S | 75,78 | **81,72** | +5,94 |
-| mIoU | 0,729 | **0,787** | +0,058 |
-| Precision дверей | 0,809 | **0,824** | +0,015 |
-| Recall дверей | 0,841 | **0,896** | +0,055 |
-| F1 дверей | 0,824 | **0,858** | +0,034 |
-| Precision окон | 0,737 | **0,777** | +0,040 |
-| Recall окон | 0,813 | **0,843** | +0,030 |
-| F1 окон | 0,773 | **0,809** | +0,036 |
-| Доля восстановленных помещений | 72,83 % | **84,70 %** | +11,87 п. п. |
-
-### Выводы
-
-Дообучение только выходной части позволило улучшить результат бейзлайна на 1,22 балла. Максимальное значение S было достигнуто уже на второй эпохе, после чего дальнейшего улучшения качества не наблюдалось.
-
-Разморозка основной сети обеспечила прирост на 5,94 балла относительно бейзлайна и на 4,72 балла относительно модели с замороженными весами основной сети. Улучшение наблюдается по всем представленным метрикам. Особенно заметно увеличилась доля корректно восстановленных помещений — с 72,83 % до 84,70 %.
-
-Несмотря на увеличение времени обучения одной эпохи примерно в 2,3 раза, полученный прирост качества оправдывает дополнительные вычислительные затраты.
-
-**Для дальнейших экспериментов выбран режим Fine-tuning с разморозкой основной сети со второй эпохи. Лучший результат на валидационной выборке — 81,72 из 100.**
-
-### Сохраненные результаты обучения
-
-Результаты экспериментов сохраняются на Google Диске в папке `Практика зима 2026/cubicasa_staged/`.
-
-~~~text
-cubicasa_staged/
-└── <идентификатор эксперимента>/
-    ├── common_epoch_1/             # Общая первая эпоха
-    ├── A_frozen/                   # Обучение с замороженной основной сетью
-    │   ├── best.pt                 # Лучшие веса модели
-    │   ├── last.pt                 # Последнее состояние обучения
-    │   └── history.csv             # История обучения
-    ├── A_unfreeze/                 # Дообучение всей сети
-    │   ├── best.pt                 # Лучшие веса модели (S = 81,72)
-    │   ├── last.pt                 # Последнее состояние обучения
-    │   └── history.csv             # История обучения
-    └── stage1_comparison.csv       # Сравнение режимов обучения
-~~~
-
-## Планы дальнейших экспериментов
-
-1. **Углубленный EDA и анализ ошибок.** Исследовать зависимость качества предсказаний от резкости изображений (дисперсия Лапласиана), контрастности, разрешения и сложности планировок.
-2. **Сравнение разрешений при инференсе.** Оценить влияние размера входного изображения на качество сегментации и скорость работы модели.
-3. **Изменение порядка интерполяции и Argmax.** Проверить, позволит ли масштабирование логитов до определения класса пикселя повысить точность границ.
-4. **Постобработка предсказаний.** Исследовать методы устранения разрывов стен, удаления ложных объектов и восстановления замкнутых помещений.
-5. **Аугментации и зашумление.** Оценить влияние геометрических и фотометрических преобразований, отдельно проверить эффект добавления гауссовского шума.
-6. **Адаптивная скорость обучения.** Проверить эффективность `ReduceLROnPlateau` при выходе модели на плато.
-
-Контрольная точка для дальнейших экспериментов — **S = 81,72** на валидационной выборке. Тестовая выборка будет использована для итоговой оценки модели.
+## Todo
+- Modify create_lmdb.py to save files as uint8 (now using float32 which is the main reason why the lmdb file gets as big as over 100 gbytes).
+- Modify augmentations.py to operate with numpy arrays (the reason why it currently utilizes torch tensors is the fact that in our earlier version we applied augmentations to heatmap tensors and not to heatmap dicts which is the correct way to do it)
